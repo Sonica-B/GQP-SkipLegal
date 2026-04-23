@@ -1,0 +1,88 @@
+name: Deploy Agent1 Infra (CDK)
+
+on:
+  push:
+    branches: ["nandini-dev", "2A_integration_VisionAPI", "main" ,"final_output" ]
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js (for CDK CLI)
+        uses: actions/setup-node@v4
+        with:
+          node-version: 18
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install CDK and dependencies
+        run: |
+          npm install -g aws-cdk
+          pip install aws-cdk-lib constructs
+          pip install -r requirements.txt || true
+        working-directory: agent1-infra  
+
+      - name: Configure AWS credentials via OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: us-east-2
+
+      - name: Deploy Agent2A Lambda (I-129 handler)
+        run: |
+          cd agents/agent2a
+          chmod +x scripts/deploy.sh
+          ./scripts/deploy.sh
+
+      - name: CDK Bootstrap (first time only)
+        run: cdk bootstrap aws://$(aws sts get-caller-identity --query Account --output text)/us-east-2
+        working-directory: agent1-infra   
+
+      - name: Install Python layer dependencies (Lambda-compatible)
+        run: |
+          # Use pip with platform-specific wheels for Lambda (manylinux2014_x86_64)
+          # This downloads pre-built wheels compatible with Amazon Linux 2
+
+          pip install --platform manylinux2014_x86_64 --only-binary=:all: --target agents/agent1/lambdas/layers/image_ops/python/ \
+            opencv-python-headless numpy pillow
+
+          pip install --platform manylinux2014_x86_64 --only-binary=:all: --target agents/agent1/lambdas/layers/pdf_render/python/ \
+            PyMuPDF==1.22.5
+
+          pip install --platform manylinux2014_x86_64 --only-binary=:all: --target agents/agent1/lambdas/layers/perceptual_hash/python/ \
+            imagehash scipy
+
+          pip install --platform manylinux2014_x86_64 --only-binary=:all: --target agents/agent1/lambdas/layers/shared_utils/python/ \
+            boto3 pydantic
+
+      - name: Install Agent2A dependencies
+        run: |
+          pip install -r agents/agent2a/requirements.txt -t agents/agent2a/src/ --upgrade
+        continue-on-error: false
+
+      - name: Clean old CDK build cache
+        run: rm -rf cdk.out
+        working-directory: agent1-infra
+
+      - name: CDK Synth & Force Deploy
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          BEDROCK_REGION: us-east-1
+          BEDROCK_EMBED_MODEL_ID: amazon.titan-embed-text-v2:0
+          BEDROCK_QA_MODEL_ID: anthropic.claude-3-sonnet-20240229-v1:0
+          CREATE_BUCKETS: "false"
+        run: |
+          cdk synth --app "python app.py"
+          cdk deploy --all --app "python app.py" --require-approval never --force
+        working-directory: agent1-infra

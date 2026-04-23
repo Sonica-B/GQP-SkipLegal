@@ -1,0 +1,155 @@
+name: Sync downstream branches from main
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+    inputs:
+      exclude_patterns:
+        description: "Comma-separated globs to exclude (e.g. gh-pages,archive/*)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: sync-downstream
+  cancel-in-progress: false
+
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    outputs:
+      targets: ${{ steps.out.outputs.targets }}
+    permissions:
+      contents: read
+    steps:
+      - name: List ALL remote branches except main (auth)
+        id: out
+        shell: bash
+        env:
+          REPO: ${{ github.repository }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EXCLUDE: ${{ github.event.inputs.exclude_patterns }}
+        run: |
+          set -euo pipefail
+          AUTH_URL="https://x-access-token:${TOKEN}@github.com/${REPO}.git"
+          echo "Fetching all remote branches..."
+          git ls-remote --heads "${AUTH_URL}" | awk '{print $2}' | sed 's#refs/heads/##' > /tmp/branches.txt
+          echo "All remote branches:"
+          cat /tmp/branches.txt
+          # remove main & HEAD
+          grep -vE '^(main|HEAD)$' /tmp/branches.txt > /tmp/branches2.txt || true
+          echo "After filtering main/HEAD:"
+          cat /tmp/branches2.txt
+
+          # optional exclusions (glob → regex)
+          echo "EXCLUDE value: '${EXCLUDE:-}'"
+          echo "EXCLUDE length: ${#EXCLUDE}"
+          EXCLUDE_TRIMMED="$(echo "${EXCLUDE:-}" | xargs)"
+          echo "EXCLUDE_TRIMMED value: '$EXCLUDE_TRIMMED'"
+          echo "EXCLUDE_TRIMMED length: ${#EXCLUDE_TRIMMED}"
+          if [ -n "$EXCLUDE_TRIMMED" ]; then
+            echo "Applying exclusion patterns: $EXCLUDE_TRIMMED"
+            cp /tmp/branches2.txt /tmp/branches3.txt
+            > /tmp/branches2.txt
+            IFS=',' read -ra parts <<< "$EXCLUDE_TRIMMED"
+            while read -r b; do
+              skip=false
+              for g in "${parts[@]}"; do
+                g="$(echo "$g" | xargs)"; [ -z "$g" ] && continue
+                r="^$(printf '%s' "$g" | sed -e 's/[].[^$\\+{}()|]/\\&/g' -e 's/\*/.*/g' -e 's/?/./g')$"
+                [[ "$b" =~ $r ]] && skip=true && break
+              done
+              $skip || echo "$b" >> /tmp/branches2.txt
+            done < /tmp/branches3.txt
+            echo "After applying exclusions:"
+            cat /tmp/branches2.txt
+          fi
+
+          echo "Final branches before Python:"
+          cat /tmp/branches2.txt
+
+          python3 << 'PY' > /tmp/targets.json
+          import sys, json
+          with open('/tmp/branches2.txt', 'r') as f:
+              branches = [ln.strip() for ln in f if ln.strip()]
+          print(json.dumps(branches))
+          PY
+
+          echo "Targets: $(cat /tmp/targets.json)"
+          echo "targets=$(cat /tmp/targets.json)" >> "$GITHUB_OUTPUT"
+
+  sync:
+    needs: discover
+    if: needs.discover.outputs.targets != '[]'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        branch: ${{ fromJson(needs.discover.outputs.targets) }}
+    steps:
+      - name: Checkout ${{ matrix.branch }}
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.branch }}
+          fetch-depth: 0
+
+      - name: Configure git
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin main
+
+      - name: Skip if already contains main
+        id: contains
+        shell: bash
+        run: |
+          if git merge-base --is-ancestor origin/main HEAD; then
+            echo "up_to_date=true" >> $GITHUB_OUTPUT
+          else
+            echo "up_to_date=false" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Merge main → ${{ matrix.branch }}
+        id: merge
+        if: steps.contains.outputs.up_to_date == 'false'
+        shell: bash
+        run: |
+          set -e
+          if git merge --no-ff --no-edit origin/main ; then
+            echo "status=merged" >> $GITHUB_OUTPUT
+          else
+            echo "status=conflict" >> $GITHUB_OUTPUT
+            git merge --abort || true
+          fi
+
+      - name: Push merge
+        if: steps.merge.outputs.status == 'merged'
+        run: git push origin HEAD:${{ matrix.branch }}
+
+      - name: Open PR for conflict (main → ${{ matrix.branch }})
+        if: steps.merge.outputs.status == 'conflict'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const owner = context.repo.owner;
+            const repo  = context.repo.repo;
+            const base  = "${{ matrix.branch }}";
+            const head  = "main";
+            const { data: prs } = await github.rest.pulls.list({
+              owner, repo, state: 'open', base, head: owner + ':' + head, per_page: 100
+            });
+            if (!prs.length) {
+              const { data: pr } = await github.rest.pulls.create({
+                owner, repo, head, base,
+                title: `sync(main → ${base})`,
+                body:  "Automated sync from **main**. Merge conflicts detected; please resolve."
+              });
+              core.info(`Opened PR #${pr.number}`);
+            } else {
+              core.info(`PR already open: #${prs[0].number}`);
+            }

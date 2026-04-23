@@ -1,0 +1,47 @@
+[build-system]
+requires = ["setuptools>=61.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "skiplegal-agent1"
+version = "0.1.0"
+description = "Agent-1: intake, render, page-type classification, grouping, completeness, manifest"
+readme = "README.md"
+requires-python = ">=3.11"
+authors = [{ name = "SkipLegal Team" }]
+license = { text = "MIT" }
+
+dependencies = [
+  "boto3",
+  "pydantic>=2.7",
+  "numpy",
+  "pillow",
+  "jsonschema",
+  "click",
+  "pdf2image"
+]
+
+[project.scripts]
+agent1 = "agent1.cli:main"
+
+[project.optional-dependencies]
+core = [ "opencv-python-headless>=4.9", "imagehash", "scikit-image" ]
+ml   = [ "torch==2.3.1; platform_system!='Windows'",
+         "torchvision==0.18.1; platform_system!='Windows'",
+         "timm>=0.9.0", "albumentations>=1.4.7" ]
+dev  = [ "pytest","pytest-cov","ruff>=0.5.0","mypy","types-PyYAML" ]
+
+[tool.setuptools.packages.find]
+where = ["agents/agent1/src"]
+
+
+[tool.mypy]
+python_version = "3.11"
+warn_unused_configs = true
+disallow_untyped_defs = true
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+minversion = "8.0"
+testpaths = ["agents/agent1/tests"]
+addopts = "-q -ra --disable-warnings"

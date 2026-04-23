@@ -1,0 +1,26 @@
+.venv/
+.venv-windows/
+__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
+.coverage
+dist/
+cdk.out/
+cdk.context.json
+
+# Ignore Python deps
+# agents/**/lambdas/layers/**/python/*
+!agents/**/lambdas/layers/**/python/__init__.py
+agents/agent1/samples/packages/*.pdf
+agents/agent1/docs/*.md
+agents/agent1/samples/*.pdf
+nul
+AGENT1_FIXES_SUMMARY.md
+AGENT1_TECHNICAL_OVERVIEW.md
+CLEANUP_REPORT.md
+cleanup_unused_files.py
+agents/agent1/samples
+
+agents/agent2-infra/agent2a/docs
+agents/agent2a/docs

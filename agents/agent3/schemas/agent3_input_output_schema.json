@@ -1,0 +1,72 @@
+{
+  "description": "Input/output schema for Agent 3 heuristic field comparison.",
+  "input": {
+    "type": "object",
+    "required": ["case_id", "i129_form", "supplementary_docs"],
+    "properties": {
+      "case_id": { "type": "string" },
+      "i129_form": {
+        "type": "object",
+        "description": "Full I-129 form JSON (structure defined elsewhere by the form template)."
+      },
+      "supplementary_docs": {
+        "type": "object",
+        "description": "Keys are document types (passport, visa, i94_recent, offer_letter, etc.), values are JSON objects for each document.",
+        "additionalProperties": {
+          "type": "object"
+        }
+      },
+      "supplementary_meta": {
+        "type": "object",
+        "description": "Optional metadata indicating whether each document is structured JSON.",
+        "additionalProperties": {
+          "type": "object",
+          "properties": {
+            "structured": { "type": "boolean" },
+            "original_type": { "type": "string" }
+          }
+        }
+      }
+    },
+    "additionalProperties": false
+  },
+  "output": {
+    "type": "object",
+    "required": ["case_id", "status", "reasons"],
+    "properties": {
+      "case_id": { "type": "string" },
+      "status": {
+        "type": "string",
+        "enum": ["heuristic_resolved", "fallback_to_rag"]
+      },
+      "reasons": {
+        "type": "array",
+        "items": { "type": "string" }
+      },
+      "field_comparisons": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": ["field_path", "status"],
+          "properties": {
+            "field_path": { "type": "string" },
+            "i129_value": {},
+            "per_doc_values": {
+              "type": "object",
+              "additionalProperties": {}
+            },
+            "status": {
+              "type": "string",
+              "enum": ["match", "mismatch", "missing_in_doc", "unverifiable"]
+            },
+            "reasons": {
+              "type": "array",
+              "items": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "additionalProperties": false
+  }
+}

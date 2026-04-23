@@ -1,0 +1,173 @@
+name: SkipLegal Document Processing Pipeline
+
+on:
+  workflow_dispatch:
+    inputs:
+      document_path:
+        description: 'Path to document in S3 or GitHub'
+        required: true
+        type: string
+      document_type:
+        description: 'Document type'
+        required: false
+        type: choice
+        options:
+          - I-129
+          - H1B
+          - L1
+          - Auto-detect
+        default: 'Auto-detect'
+
+jobs:
+  # Stage 1: OCR and Text Extraction (Agent 1)
+  agent1-ocr:
+    name: Agent 1 - OCR & Text Extraction
+    runs-on: ubuntu-latest
+    outputs:
+      manifest_key: ${{ steps.ocr.outputs.manifest_key }}
+      status: ${{ steps.ocr.outputs.status }}
+
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v3
+
+    - name: Setup Python
+      uses: actions/setup-python@v4
+      with:
+        python-version: '3.11'
+
+    - name: Configure AWS
+      uses: aws-actions/configure-aws-credentials@v2
+      with:
+        aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+        aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+        aws-region: us-east-2
+
+    - name: Run Agent 1 - OCR
+      id: ocr
+      run: |
+        # This would trigger Agent 1 Lambda or run locally
+        echo "Running Agent 1 OCR on document..."
+
+        # For demo purposes - in reality this calls Agent 1
+        PACKAGE_ID="gh-${GITHUB_RUN_NUMBER}-$(date +%Y%m%d-%H%M%S)"
+        MANIFEST_KEY="${PACKAGE_ID}/manifest.json"
+
+        echo "manifest_key=${MANIFEST_KEY}" >> $GITHUB_OUTPUT
+        echo "status=success" >> $GITHUB_OUTPUT
+
+  # Stage 2A: Deterministic Validation (Agent 2A)
+  agent2a-validation:
+    name: Agent 2A - Form Validation
+    needs: agent1-ocr
+    if: needs.agent1-ocr.outputs.status == 'success'
+    uses: ./.github/workflows/agent2a-validation.yml
+    with:
+      manifest_s3_key: ${{ needs.agent1-ocr.outputs.manifest_key }}
+    secrets: inherit
+
+  # Stage 2B: LLM Enhancement (Agent 2B) - Parallel with 2A
+  agent2b-llm:
+    name: Agent 2B - LLM Validation
+    needs: agent1-ocr
+    if: needs.agent1-ocr.outputs.status == 'success'
+    runs-on: ubuntu-latest
+    outputs:
+      llm_issues: ${{ steps.llm.outputs.issues }}
+
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v3
+
+    - name: Run Agent 2B - LLM Validation
+      id: llm
+      env:
+        OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      run: |
+        echo "Running Agent 2B LLM validation..."
+        # This would call Agent 2B which uses OpenAI for:
+        # - Subtle inconsistency detection
+        # - Context-aware validation
+        # - Semantic field matching
+        echo "issues=[]" >> $GITHUB_OUTPUT
+
+  # Stage 3: Cross-Reference Validation
+  agent3-crossref:
+    name: Agent 3 - Cross Reference
+    needs: [agent2a-validation, agent2b-llm]
+    if: always()
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v3
+
+    - name: Aggregate Results
+      run: |
+        echo "## [LIST] Pipeline Summary" >> $GITHUB_STEP_SUMMARY
+        echo "" >> $GITHUB_STEP_SUMMARY
+
+        echo "### Stage Results:" >> $GITHUB_STEP_SUMMARY
+        echo "- [OK] Agent 1 (OCR): Complete" >> $GITHUB_STEP_SUMMARY
+        echo "- ${{ needs.agent2a-validation.outputs.pass_gate == 'true' && '[OK]' || '[ERROR]' }} Agent 2A (Validation): Score ${{ needs.agent2a-validation.outputs.validation_score }}/100" >> $GITHUB_STEP_SUMMARY
+        echo "- [OK] Agent 2B (LLM): Complete" >> $GITHUB_STEP_SUMMARY
+
+    - name: Run Agent 3 - Cross Reference
+      run: |
+        echo "Running Agent 3 cross-reference validation..."
+        # This would:
+        # - Check against external databases
+        # - Validate employer info
+        # - Verify beneficiary details
+        # - Cross-reference with previous filings
+
+  # Final Report Generation
+  generate-report:
+    name: Generate Final Report
+    needs: [agent2a-validation, agent2b-llm, agent3-crossref]
+    if: always()
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Generate Comprehensive Report
+      run: |
+        echo "Generating final validation report..."
+
+    - name: Upload Final Report
+      uses: actions/upload-artifact@v3
+      with:
+        name: skiplegal-validation-report
+        path: |
+          validation-report.pdf
+          validation-report.json
+
+    - name: Notify Completion
+      if: always()
+      uses: actions/github-script@v6
+      with:
+        script: |
+          const status = '${{ needs.agent2a-validation.outputs.pass_gate }}' === 'true' ? '[OK] Passed' : '[ERROR] Failed';
+
+          await github.rest.issues.createComment({
+            owner: context.repo.owner,
+            repo: context.repo.repo,
+            issue_number: context.issue.number,
+            body: `## Document Processing Complete ${status}
+
+            **Validation Score**: ${{ needs.agent2a-validation.outputs.validation_score }}/100
+
+            View the full report in the [workflow artifacts](https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}).`
+          });
+
+  # Optional: Deploy to Lambda if on main branch
+  deploy-updates:
+    name: Deploy Agent Updates
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    needs: [generate-report]
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Deploy Agent 2A to Lambda
+      run: |
+        cd agents/agent2a/scripts
+        ./deploy.sh

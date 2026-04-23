@@ -1,0 +1,491 @@
+# Field mapping configuration for I-129 forms
+# This file maps various field synonyms to canonical field names
+# and defines validation rules for each field
+
+# Employer Information
+employer.legal_name:
+  synonyms:
+    - "legal name"
+    - "company legal name"
+    - "employer name"
+    - "legal_name"
+    - "organization name"
+    - "petitioner name"
+    - "company name"
+    - "business name"
+  required: true
+  confidence_threshold: 0.85
+  field_type: text
+  max_length: 100
+
+employer.dba_name:
+  synonyms:
+    - "dba"
+    - "doing business as"
+    - "trade name"
+    - "dba_name"
+    - "dba name"
+  required: false
+  field_type: text
+  max_length: 100
+
+employer.fein:
+  synonyms:
+    - "fein"
+    - "ein"
+    - "employer identification number"
+    - "federal ein"
+    - "tax id"
+    - "tax identification number"
+    - "federal tax id"
+  regex: "^\\d{2}-?\\d{7}$"
+  required: true
+  confidence_threshold: 0.85
+  field_type: text
+
+employer.address_line1:
+  synonyms:
+    - "address"
+    - "street address"
+    - "address line 1"
+    - "employer address"
+    - "mailing address"
+    - "street"
+    - "address1"
+  required: true
+  field_type: text
+  max_length: 100
+
+employer.address_line2:
+  synonyms:
+    - "address line 2"
+    - "suite"
+    - "apt"
+    - "unit"
+    - "address2"
+  required: false
+  field_type: text
+  max_length: 100
+
+employer.city:
+  synonyms:
+    - "city"
+    - "employer city"
+    - "town"
+  required: true
+  field_type: text
+  max_length: 50
+
+employer.state:
+  synonyms:
+    - "state"
+    - "employer state"
+    - "state/province"
+    - "province"
+  regex: "^[A-Z]{2}$"
+  required: true
+  field_type: text
+
+employer.zip_code:
+  synonyms:
+    - "zip"
+    - "zip code"
+    - "postal code"
+    - "employer zip"
+    - "zipcode"
+  regex: "^\\d{5}(-\\d{4})?$"
+  required: true
+  field_type: text
+
+employer.phone:
+  synonyms:
+    - "phone"
+    - "phone number"
+    - "employer phone"
+    - "telephone"
+    - "tel"
+    - "contact number"
+    - "daytime phone"
+  regex: "^[\\d\\s\\-\\(\\)\\+\\.]+$"
+  required: false
+  field_type: text
+
+employer.email:
+  synonyms:
+    - "email"
+    - "email address"
+    - "employer email"
+    - "contact email"
+    - "e-mail"
+  required: false
+  field_type: text
+
+employer.signatory_name:
+  synonyms:
+    - "signatory name"
+    - "authorized signatory"
+    - "signature name"
+    - "signed by"
+    - "petitioner signature"
+  required: false
+  field_type: text
+
+employer.signatory_title:
+  synonyms:
+    - "signatory title"
+    - "title"
+    - "position"
+    - "signer title"
+  required: false
+  field_type: text
+
+# Beneficiary Information
+beneficiary.first_name:
+  synonyms:
+    - "first name"
+    - "given name"
+    - "beneficiary first name"
+    - "firstname"
+    - "fname"
+  required: true
+  confidence_threshold: 0.9
+  field_type: text
+
+beneficiary.middle_name:
+  synonyms:
+    - "middle name"
+    - "middle initial"
+    - "beneficiary middle name"
+    - "middlename"
+    - "mname"
+  required: false
+  field_type: text
+
+beneficiary.last_name:
+  synonyms:
+    - "last name"
+    - "family name"
+    - "surname"
+    - "beneficiary last name"
+    - "lastname"
+    - "lname"
+  required: true
+  confidence_threshold: 0.9
+  field_type: text
+
+beneficiary.full_name:
+  synonyms:
+    - "full name"
+    - "beneficiary name"
+    - "employee name"
+    - "name"
+    - "complete name"
+    - "beneficiary full name"
+  required: true
+  confidence_threshold: 0.9
+  field_type: text
+
+beneficiary.date_of_birth:
+  synonyms:
+    - "date of birth"
+    - "dob"
+    - "birth date"
+    - "birthdate"
+    - "born on"
+  regex: "^(\\d{4}-\\d{2}-\\d{2}|\\d{2}/\\d{2}/\\d{4})$"
+  field_type: date
+  required: true
+  confidence_threshold: 0.85
+
+beneficiary.country_of_birth:
+  synonyms:
+    - "country of birth"
+    - "birth country"
+    - "place of birth"
+    - "born in"
+    - "cob"
+  required: true
+  field_type: text
+
+beneficiary.country_of_citizenship:
+  synonyms:
+    - "country of citizenship"
+    - "citizenship"
+    - "nationality"
+    - "citizen of"
+    - "coc"
+  required: true
+  field_type: text
+
+beneficiary.passport_number:
+  synonyms:
+    - "passport number"
+    - "passport no"
+    - "passport #"
+    - "passport"
+    - "passport num"
+  regex: "^[A-Z0-9]{6,12}$"
+  confidence_threshold: 0.85
+  field_type: text
+
+beneficiary.passport_country:
+  synonyms:
+    - "passport country"
+    - "passport issued by"
+    - "passport issuing country"
+  required: false
+  field_type: text
+
+beneficiary.passport_expiry:
+  synonyms:
+    - "passport expiry"
+    - "passport expiration"
+    - "passport expires"
+    - "passport exp date"
+  field_type: date
+  required: false
+
+beneficiary.alien_number:
+  synonyms:
+    - "alien number"
+    - "a number"
+    - "a#"
+    - "alien registration number"
+    - "uscis number"
+  regex: "^[A]?\\d{7,9}$"
+  field_type: text
+
+beneficiary.i94_number:
+  synonyms:
+    - "i94 number"
+    - "i-94 number"
+    - "i94#"
+    - "arrival number"
+    - "i94"
+    - "arrival/departure record"
+  regex: "^\\d{11}$"
+  field_type: text
+
+beneficiary.i94_arrival_date:
+  synonyms:
+    - "arrival date"
+    - "date of arrival"
+    - "i94 arrival date"
+    - "date of last arrival"
+  field_type: date
+
+beneficiary.current_status:
+  synonyms:
+    - "current status"
+    - "current immigration status"
+    - "present status"
+    - "nonimmigrant status"
+    - "visa status"
+  required: false
+  field_type: text
+
+beneficiary.status_expiry:
+  synonyms:
+    - "status expiry"
+    - "status expires"
+    - "i94 expiry"
+    - "authorized until"
+  field_type: date
+
+# Petition Information
+petition.classification:
+  synonyms:
+    - "classification"
+    - "visa classification"
+    - "petition classification"
+    - "visa type"
+    - "classification requested"
+  required: true
+  field_type: text
+
+petition.job_title:
+  synonyms:
+    - "job title"
+    - "position"
+    - "occupation"
+    - "position title"
+    - "job position"
+    - "proposed position"
+  required: true
+  field_type: text
+
+petition.soc_code:
+  synonyms:
+    - "soc code"
+    - "occ code"
+    - "occupation code"
+    - "soc"
+    - "standard occupational classification"
+  regex: "^\\d{2}-\\d{4}(\\.\\d{2})?$"
+  field_type: text
+
+petition.soc_title:
+  synonyms:
+    - "soc title"
+    - "occupation title"
+    - "soc occupation"
+  field_type: text
+
+petition.wage_level:
+  synonyms:
+    - "wage level"
+    - "prevailing wage level"
+    - "pw level"
+    - "level"
+  regex: "^(I|II|III|IV|1|2|3|4)$"
+  field_type: text
+
+petition.prevailing_wage:
+  synonyms:
+    - "prevailing wage"
+    - "pw"
+    - "prevailing wage rate"
+    - "pwd wage"
+  field_type: number
+
+petition.actual_wage:
+  synonyms:
+    - "actual wage"
+    - "offered wage"
+    - "salary"
+    - "wage offered"
+    - "annual salary"
+  field_type: number
+
+petition.start_date:
+  synonyms:
+    - "start date"
+    - "employment start date"
+    - "begin date"
+    - "from"
+    - "requested start date"
+    - "validity from"
+  field_type: date
+  required: true
+
+petition.end_date:
+  synonyms:
+    - "end date"
+    - "employment end date"
+    - "expiration date"
+    - "to"
+    - "requested end date"
+    - "validity to"
+  field_type: date
+  required: true
+
+petition.worksite_address:
+  synonyms:
+    - "worksite address"
+    - "work location"
+    - "employment address"
+    - "place of employment"
+  field_type: text
+
+petition.worksite_city:
+  synonyms:
+    - "worksite city"
+    - "work city"
+    - "employment city"
+  field_type: text
+
+petition.worksite_state:
+  synonyms:
+    - "worksite state"
+    - "work state"
+    - "employment state"
+  regex: "^[A-Z]{2}$"
+  field_type: text
+
+petition.worksite_zip:
+  synonyms:
+    - "worksite zip"
+    - "work zip"
+    - "employment zip"
+  regex: "^\\d{5}(-\\d{4})?$"
+  field_type: text
+
+petition.lca_number:
+  synonyms:
+    - "lca number"
+    - "lca case number"
+    - "eta case number"
+    - "labor condition application"
+    - "lca"
+  regex: "^[A-Z]-\\d{5}-\\d{5}$"
+  field_type: text
+
+petition.lca_start_date:
+  synonyms:
+    - "lca start date"
+    - "lca begin date"
+    - "lca from"
+  field_type: date
+
+petition.lca_end_date:
+  synonyms:
+    - "lca end date"
+    - "lca expiration"
+    - "lca to"
+  field_type: date
+
+petition.petition_type:
+  synonyms:
+    - "petition type"
+    - "action type"
+    - "request type"
+    - "new/extension/amendment"
+  field_type: text
+
+petition.premium_processing:
+  synonyms:
+    - "premium processing"
+    - "expedite"
+    - "pp"
+  field_type: boolean
+
+# Education Information
+education.highest_degree:
+  synonyms:
+    - "highest degree"
+    - "degree"
+    - "education level"
+    - "highest education"
+  field_type: text
+
+education.degree_field:
+  synonyms:
+    - "degree field"
+    - "major"
+    - "field of study"
+    - "specialization"
+  field_type: text
+
+education.university_name:
+  synonyms:
+    - "university"
+    - "college"
+    - "school"
+    - "institution"
+    - "university name"
+  field_type: text
+
+education.university_country:
+  synonyms:
+    - "university country"
+    - "school country"
+    - "country of education"
+  field_type: text
+
+education.graduation_date:
+  synonyms:
+    - "graduation date"
+    - "degree date"
+    - "completion date"
+    - "graduated"
+  field_type: date

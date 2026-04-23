@@ -1,0 +1,15 @@
+# Requirements for Agent 2A Lambda deployment
+
+# Core dependencies
+# boto3>=1.26.0  # Provided by AWS Lambda runtime
+pydantic>=2.7.0
+pyyaml>=6.0
+phonenumbers>=8.13.0
+
+# AWS SDK extensions (if not using Lambda layers)
+# These might already be available in Lambda environment
+# botocore>=1.29.0  # Provided by AWS Lambda runtime
+
+# Optional: For Parquet support
+# pyarrow>=14.0.0
+# pandas>=2.0.0

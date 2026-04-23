@@ -1,0 +1,151 @@
+name: Process Document
+
+on:
+  workflow_dispatch:
+    inputs:
+      s3_pdf_url:
+        description: 'S3 URL of PDF to process (s3://bucket/key)'
+        required: false
+      upload_local_pdf:
+        description: 'Or upload a PDF from repo path'
+        required: false
+        default: ''
+      enhancement:
+        description: 'Enhancement level'
+        required: true
+        default: 'standard'
+        type: choice
+        options:
+          - none
+          - minimal
+          - standard
+          - all
+
+jobs:
+  process:
+    name: Process Document
+    runs-on: ubuntu-latest
+
+    permissions:
+      id-token: write
+      contents: read
+
+    outputs:
+      package_id: ${{ steps.process.outputs.package_id }}
+      manifest_url: ${{ steps.process.outputs.manifest_url }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          role-session-name: GitHubActions-ProcessDoc
+          aws-region: us-east-2
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y poppler-utils  # For PDF to image conversion
+
+      - name: Install Agent1
+        run: |
+          cd skiplegal
+          pip install opencv-python-headless pdf2image  # Required for preprocessing
+          pip install -e .
+
+      - name: Process document
+        id: process
+        run: |
+          PACKAGE_ID="gh-${{ github.run_number }}-$(date +%Y%m%d%H%M%S)"
+          echo "package_id=$PACKAGE_ID" >> $GITHUB_OUTPUT
+
+          cd skiplegal
+
+          # Configure enhancement level
+          case "${{ github.event.inputs.enhancement }}" in
+            none)
+              export AGENT1_USE_TEXTRACT_QUERIES=false
+              export AGENT1_USE_REKOGNITION=false
+              export AGENT1_USE_BEDROCK=false
+              ;;
+            minimal)
+              export AGENT1_USE_TEXTRACT_QUERIES=true
+              export AGENT1_USE_REKOGNITION=false
+              export AGENT1_USE_BEDROCK=false
+              ;;
+            standard)
+              export AGENT1_USE_TEXTRACT_QUERIES=true
+              export AGENT1_USE_REKOGNITION=true
+              export AGENT1_USE_BEDROCK=false
+              ;;
+            all)
+              export AGENT1_USE_TEXTRACT_QUERIES=true
+              export AGENT1_USE_REKOGNITION=true
+              export AGENT1_USE_BEDROCK=true
+              ;;
+          esac
+
+          # Process based on input type
+          if [ -n "${{ github.event.inputs.s3_pdf_url }}" ]; then
+            echo "Downloading from S3: ${{ github.event.inputs.s3_pdf_url }}"
+            aws s3 cp "${{ github.event.inputs.s3_pdf_url }}" input.pdf
+
+          elif [ -n "${{ github.event.inputs.upload_local_pdf }}" ]; then
+            echo "Using repo file: ${{ github.event.inputs.upload_local_pdf }}"
+            cp "${{ github.event.inputs.upload_local_pdf }}" input.pdf
+
+          else
+            echo "Creating test PDF..."
+            pip install reportlab
+            python -c "
+            from reportlab.pdfgen import canvas
+            c = canvas.Canvas('input.pdf')
+            c.drawString(100, 750, 'Test Document - GitHub Actions')
+            c.drawString(100, 730, 'Run: ${{ github.run_number }}')
+            c.save()
+            "
+          fi
+
+          # Run hybrid processor
+          python -c "
+          import sys
+          sys.path.insert(0, 'agents/agent1/src')
+          from agent1.hybrid_processor import HybridProcessor
+          from pathlib import Path
+
+          processor = HybridProcessor()
+          manifest = processor.process_document(Path('input.pdf'), '$PACKAGE_ID')
+
+          if manifest:
+              print(f'[OK] Success! Fields: {len(manifest.get(\"fields\", []))}')
+          else:
+              print('[ERROR] Processing failed')
+              sys.exit(1)
+          "
+
+          echo "manifest_url=s3://agent1-output/$PACKAGE_ID/enhanced_manifest.json" >> $GITHUB_OUTPUT
+
+      - name: Display results
+        run: |
+          echo "[PACKAGE] Package ID: ${{ steps.process.outputs.package_id }}"
+          echo "[DOCUMENT] Manifest: ${{ steps.process.outputs.manifest_url }}"
+
+          # Download and display summary
+          aws s3 cp "${{ steps.process.outputs.manifest_url }}" result.json || true
+          if [ -f result.json ]; then
+            python -c "
+            import json
+            with open('result.json') as f:
+                m = json.load(f)
+                print(f\"Fields: {len(m.get('fields', []))}\")
+                print(f\"Enhanced: {m.get('enhanced', False)}\")
+            "
+          fi

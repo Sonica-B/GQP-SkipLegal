@@ -1,0 +1,147 @@
+name: Agent 2A - Form Validation Pipeline
+
+on:
+  workflow_dispatch:
+    inputs:
+      manifest_s3_key:
+        description: 'S3 key of manifest to validate'
+        required: true
+        type: string
+
+  workflow_call:
+    inputs:
+      manifest_s3_key:
+        description: 'S3 key of manifest to validate'
+        required: true
+        type: string
+    outputs:
+      validation_score:
+        description: 'Validation score (0-100)'
+        value: ${{ jobs.validate.outputs.score }}
+      pass_gate:
+        description: 'Whether validation passed'
+        value: ${{ jobs.validate.outputs.pass_gate }}
+
+env:
+  AWS_REGION: us-east-2
+  S3_BUCKET: agent1-output
+  PYTHON_VERSION: '3.11'
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    outputs:
+      score: ${{ steps.run-validation.outputs.score }}
+      pass_gate: ${{ steps.run-validation.outputs.pass_gate }}
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v3
+
+    - name: Setup Python
+      uses: actions/setup-python@v4
+      with:
+        python-version: ${{ env.PYTHON_VERSION }}
+
+    - name: Cache dependencies
+      uses: actions/cache@v3
+      with:
+        path: ~/.cache/pip
+        key: ${{ runner.os }}-pip-${{ hashFiles('**/requirements.txt') }}
+        restore-keys: |
+          ${{ runner.os }}-pip-
+
+    - name: Install Agent 2A dependencies
+      run: |
+        cd agents/agent2a
+        pip install -r lambdas/requirements.txt
+        pip install -e .
+
+    - name: Configure AWS credentials
+      uses: aws-actions/configure-aws-credentials@v2
+      with:
+        aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+        aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+        aws-region: ${{ env.AWS_REGION }}
+
+    - name: Run Agent 2A Validation
+      id: run-validation
+      run: |
+        cd agents/agent2a
+
+        # Run validation
+        python -m agent2a.cli validate-s3 \
+          ${{ env.S3_BUCKET }} \
+          ${{ inputs.manifest_s3_key }} \
+          --output-format json > validation_result.json
+
+        # Extract results
+        SCORE=$(jq -r '.score' validation_result.json)
+        PASS_GATE=$(jq -r '.pass_gate' validation_result.json)
+        ISSUES_COUNT=$(jq -r '.metrics.total_issues' validation_result.json)
+
+        echo "score=$SCORE" >> $GITHUB_OUTPUT
+        echo "pass_gate=$PASS_GATE" >> $GITHUB_OUTPUT
+
+        # Display summary
+        echo "## [STATISTICS] Agent 2A Validation Results" >> $GITHUB_STEP_SUMMARY
+        echo "" >> $GITHUB_STEP_SUMMARY
+        echo "- **Score**: $SCORE/100" >> $GITHUB_STEP_SUMMARY
+        echo "- **Pass Gate**: $PASS_GATE" >> $GITHUB_STEP_SUMMARY
+        echo "- **Total Issues**: $ISSUES_COUNT" >> $GITHUB_STEP_SUMMARY
+
+    - name: Upload validation report
+      if: always()
+      uses: actions/upload-artifact@v3
+      with:
+        name: agent2a-validation-report
+        path: |
+          agents/agent2a/validation_result.json
+
+    - name: Post results to S3
+      if: always()
+      run: |
+        cd agents/agent2a
+
+        # Upload results back to S3
+        PACKAGE_ID=$(echo "${{ inputs.manifest_s3_key }}" | cut -d'/' -f1)
+        aws s3 cp validation_result.json \
+          s3://${{ env.S3_BUCKET }}/${PACKAGE_ID}/agent2a_report.json
+
+    - name: Trigger next agent on success
+      if: steps.run-validation.outputs.pass_gate == 'true'
+      uses: peter-evans/repository-dispatch@v2
+      with:
+        token: ${{ secrets.GITHUB_TOKEN }}
+        event-type: agent2b-trigger
+        client-payload: |
+          {
+            "manifest_key": "${{ inputs.manifest_s3_key }}",
+            "validation_score": "${{ steps.run-validation.outputs.score }}"
+          }
+
+    - name: Create issue for failed validation
+      if: steps.run-validation.outputs.pass_gate == 'false'
+      uses: actions/github-script@v6
+      with:
+        script: |
+          const fs = require('fs');
+          const report = JSON.parse(fs.readFileSync('agents/agent2a/validation_result.json', 'utf8'));
+
+          await github.rest.issues.create({
+            owner: context.repo.owner,
+            repo: context.repo.repo,
+            title: `Agent 2A Validation Failed: ${report.package_id}`,
+            body: `## Validation Failed
+
+            - **Package ID**: ${report.package_id}
+            - **Score**: ${report.score}/100
+            - **Critical Issues**: ${report.metrics.critical_count}
+            - **Major Issues**: ${report.metrics.major_count}
+
+            ### Top Issues:
+            ${report.issues.slice(0, 5).map(i => `- [${i.severity}] ${i.code}: ${i.message}`).join('\n')}
+
+            Please review the validation report and address the issues.`,
+            labels: ['validation-failed', 'agent2a']
+          })
